@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">PanelDefensa</string>
+    <string name="title_activity_main">PanelDefensa</string>
+    <string name="package_name">com.guardaya.panel</string>
+    <string name="custom_url_scheme">com.guardaya.panel</string>
+</resources>

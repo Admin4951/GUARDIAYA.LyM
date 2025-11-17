@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Panel de Control - Tailwind UI</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<!-- TailwindCSS CDN -->
+<script src="https://cdn.tailwindcss.com"></script>
+
+<!-- Leaflet -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+    body, html { height: 100%; margin: 0; }
+    #map { height: 100%; }
+</style>
+</head>
+
+<body class="bg-gray-900 text-gray-100">
+
+<!-- 🔐 LOGIN -->
+<div id="loginScreen" class="fixed inset-0 flex items-center justify-center bg-black/70 backdrop-blur-md z-50">
+    <div class="bg-gray-800 p-8 rounded-xl shadow-xl w-80 text-center">
+        <h2 class="text-2xl font-bold mb-4 text-blue-400">Iniciar Sesión</h2>
+
+        <input id="user" class="w-full p-3 rounded bg-gray-700 mb-3" placeholder="Usuario">
+        <input id="pass" type="password" class="w-full p-3 rounded bg-gray-700 mb-4" placeholder="Contraseña">
+
+        <button onclick="login()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 rounded text-white font-semibold">
+            Ingresar
+        </button>
+    </div>
+</div>
+
+<!-- 🔈 Sonido -->
+<audio id="alertSound">
+    <source src="https://actions.google.com/sounds/v1/alarms/digital_watch_alarm_long.ogg">
+</audio>
+
+<!-- 📌 INTERFAZ PRINCIPAL -->
+<div id="main" class="flex h-screen hidden">
+
+    <!-- MAPA -->
+    <div id="map" class="flex-1"></div>
+
+    <!-- PANEL -->
+    <div id="panel" class="w-96 bg-gray-800 border-l border-gray-700 p-6 overflow-y-auto">
+
+        <h2 class="text-3xl font-bold text-blue-400 mb-4 text-center">Panel de Control</h2>
+
+        <!-- Botón Tema -->
+        <button onclick="toggleTheme()" 
+            class="w-full py-2 mb-4 rounded bg-gray-700 hover:bg-gray-600 text-gray-200">
+            🌓 Cambiar Tema
+        </button>
+
+        <!-- Información -->
+        <div class="bg-gray-700 p-4 rounded mb-5">
+            <p><strong>Estado:</strong> Activo</p>
+            <p><strong>Última señal:</strong> <span id="hora">--:--:--</span></p>
+            <p><strong>Batería:</strong> <span id="bateria">84%</span></p>
+            <p><strong>Señal:</strong> <span id="senal">Buena</span></p>
+        </div>
+
+        <!-- Acciones -->
+        <button onclick="alertarPolicia()" class="w-full py-3 rounded bg-red-600 hover:bg-red-700 mb-3">
+            🚨 Alertar Policía
+        </button>
+
+        <button onclick="iniciarSeguimiento()" class="w-full py-3 rounded bg-blue-600 hover:bg-blue-700 mb-3">
+            📡 Iniciar Seguimiento
+        </button>
+
+        <!-- NUEVO: DETENER SEGUIMIENTO -->
+        <button onclick="detenerSeguimiento()" class="w-full py-3 rounded bg-yellow-600 hover:bg-yellow-700 mb-6">
+            ⛔ Detener Seguimiento
+        </button>
+
+        <button onclick="enviarWhatsapp()" class="w-full py-3 rounded bg-green-600 hover:bg-green-700 mb-6">
+            📲 Enviar WhatsApp
+        </button>
+
+        <!-- Historial -->
+        <h3 class="text-xl font-semibold mb-2 text-blue-300">Historial de Ubicación</h3>
+        <table id="historialTabla" class="w-full text-sm"></table>
+
+        <!-- Gráficas -->
+        <h3 class="text-xl font-semibold mt-6 mb-2 text-blue-300">Estado del Sistema</h3>
+
+        <canvas id="grafBateria" class="mb-6" height="120"></canvas>
+        <canvas id="grafSenal" height="120"></canvas>
+
+    </div>
+</div>
+
+<script>
+/* 🔐 LOGIN */
+function login() {
+    if (user.value === "admin" && pass.value === "1234") {
+        loginScreen.classList.add("hidden");
+        main.classList.remove("hidden");
+    } else {
+        alert("Credenciales incorrectas");
+    }
+}
+
+/* 🗺️ MAPA */
+var coords = [-27.362137, -55.900874];
+var historial = [];
+var seguimientoInterval;
+
+var map = L.map('map').setView(coords, 14);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+var marker = L.marker(coords).addTo(map);
+var ruta = L.polyline([], { color: 'cyan' }).addTo(map);
+
+function agregarHistorial(lat, lng) {
+    historial.push({ lat, lng, hora: new Date().toLocaleTimeString() });
+
+    let tabla = document.getElementById("historialTabla");
+    tabla.innerHTML = "";
+
+    historial.slice(-10).forEach(h => {
+        tabla.innerHTML += `
+        <tr class="border-b border-gray-600">
+            <td>${h.hora}</td>
+            <td>${h.lat.toFixed(5)}, ${h.lng.toFixed(5)}</td>
+        </tr>`;
+    });
+}
+
+/* 🚨 ALERTA */
+function alertarPolicia() {
+    document.getElementById("alertSound").play();
+    alert("ALERTA ENVIADA A LA POLICÍA");
+}
+
+/* 📲 WHATSAPP */
+function enviarWhatsapp() {
+    let msj = encodeURIComponent("🚨 Señal detectada desde el dispositivo.");
+    window.open("https://wa.me/5493764000000?text=" + msj, "_blank");
+}
+
+/* 📡 SEGUIMIENTO */
+let activo = false;
+
+function iniciarSeguimiento() {
+    if (activo) return;
+    activo = true;
+
+    seguimientoInterval = setInterval(() => {
+        coords[0] += (Math.random() - 0.5) * 0.0006;
+        coords[1] += (Math.random() - 0.5) * 0.0006;
+
+        marker.setLatLng(coords);
+        map.setView(coords);
+
+        agregarHistorial(coords[0], coords[1]);
+        ruta.addLatLng(coords);
+
+        document.getElementById("hora").textContent = new Date().toLocaleTimeString();
+
+        actualizarGraficas();
+    }, 2000);
+}
+
+/* 🔴 DETENER SEGUIMIENTO */
+function detenerSeguimiento() {
+    if (!activo) return;
+    clearInterval(seguimientoInterval);
+    activo = false;
+    alert("🛑 Seguimiento detenido");
+}
+
+/* 🌙 Tema Claro/Oscuro */
+let oscuro = true;
+
+function toggleTheme() {
+    oscuro = !oscuro;
+    document.body.classList = oscuro ? "bg-gray-900 text-gray-100" : "bg-gray-100 text-gray-900";
+    document.getElementById("panel").classList =
+        oscuro ? "w-96 bg-gray-800 p-6 overflow-y-auto" : "w-96 bg-white p-6 overflow-y-auto text-black";
+}
+
+/* 📊 GRÁFICAS */
+let graf1, graf2;
+
+function crearGraficas() {
+    graf1 = new Chart(grafBateria, {
+        type: 'line',
+        data: { labels: [], datasets: [{ label: 'Batería (%)', data: [], borderColor: '#60a5fa' }] }
+    });
+
+    graf2 = new Chart(grafSenal, {
+        type: 'line',
+        data: { labels: [], datasets: [{ label: 'Señal (1-5)', data: [], borderColor: '#34d399' }] }
+    });
+}
+
+function actualizarGraficas() {
+    let hora = new Date().toLocaleTimeString();
+
+    let bat = Math.max(5, 80 + (Math.random() * 20 - 10));
+    graf1.data.labels.push(hora);
+    graf1.data.datasets[0].data.push(bat);
+    graf1.update();
+
+    let sen = Math.floor(Math.random() * 5) + 1;
+    graf2.data.labels.push(hora);
+    graf2.data.datasets[0].data.push(sen);
+    graf2.update();
+
+    document.getElementById("bateria").textContent = bat.toFixed(0) + "%";
+    document.getElementById("senal").textContent =
+        ["Muy baja","Baja","Media","Buena","Excelente"][sen-1];
+}
+
+crearGraficas();
+</script>
+
+</body>
+</html>
